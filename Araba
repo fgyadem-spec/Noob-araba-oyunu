@@ -1,0 +1,270 @@
+from pathlib import Path
+
+html = r'''<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#101b2b">
+<title>Karlı Dağ Sürüşü</title>
+<style>
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#101b2b;font-family:Arial,sans-serif;touch-action:none}
+canvas{display:block}
+#hud{position:fixed;top:14px;left:14px;color:#fff;text-shadow:0 2px 7px #07101c;font-weight:700;pointer-events:none;z-index:3}
+#speed{font-size:20px;margin-top:5px}
+#controls{position:fixed;inset:auto 0 18px;display:flex;justify-content:space-between;align-items:end;padding:0 18px;z-index:4;pointer-events:none}
+.pad{display:flex;gap:10px;pointer-events:auto}
+button{border:1px solid #ffffff9c;background:#172536b8;color:white;border-radius:18px;width:66px;height:66px;font-size:25px;font-weight:bold;backdrop-filter:blur(8px);box-shadow:0 4px 15px #0005;touch-action:none}
+button:active{background:#7898b9}
+#camera{position:fixed;right:14px;top:14px;width:auto;height:42px;padding:0 14px;font-size:13px;z-index:5}
+#message{position:fixed;left:50%;top:14px;transform:translateX(-50%);color:#fff;font-size:12px;text-shadow:0 2px 5px #000;pointer-events:none;white-space:nowrap}
+#loading{position:fixed;inset:0;display:grid;place-items:center;background:linear-gradient(#172a43,#101b2b);color:white;z-index:10;font-weight:bold}
+@media(max-width:380px){button{width:58px;height:58px}}
+</style>
+</head>
+<body>
+<div id="loading">❄️ KARLI DAĞ YÜKLENİYOR…</div>
+<div id="hud">❄️ KARLI DAĞ SÜRÜŞÜ<div id="speed">0 KM/H</div></div>
+<div id="message">Karlı dağ yolu • 4x4 sürüş</div>
+<button id="camera">KAMERA: ARKA</button>
+<div id="controls">
+  <div class="pad"><button id="left">◀</button><button id="right">▶</button></div>
+  <div class="pad"><button id="brake">▼</button><button id="gas">▲</button></div>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
+<script>
+(() => {
+'use strict';
+const loading=document.getElementById('loading');
+if(!window.THREE){loading.textContent='3D motoru yüklenemedi. İnternet bağlantını kontrol et.';return;}
+const scene=new THREE.Scene();
+scene.background=new THREE.Color(0x172943);
+scene.fog=new THREE.FogExp2(0x91a8c2,0.0105);
+
+const camera=new THREE.PerspectiveCamera(61,innerWidth/innerHeight,.1,900);
+camera.position.set(0,4,10);
+const renderer=new THREE.WebGLRenderer({antialias:true,powerPreference:'high-performance'});
+renderer.setSize(innerWidth,innerHeight);
+renderer.setPixelRatio(Math.min(devicePixelRatio,1.5));
+renderer.shadowMap.enabled=true;
+renderer.shadowMap.type=THREE.PCFSoftShadowMap;
+renderer.toneMapping=THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure=1.12;
+renderer.outputColorSpace=THREE.SRGBColorSpace;
+document.body.appendChild(renderer.domElement);
+
+scene.add(new THREE.HemisphereLight(0xbdd7f5,0x354052,1.65));
+const moon=new THREE.DirectionalLight(0xc9dcff,2.25);
+moon.position.set(-35,65,30); moon.castShadow=true;
+moon.shadow.mapSize.set(1536,1536);
+moon.shadow.camera.left=-55;moon.shadow.camera.right=55;
+moon.shadow.camera.top=65;moon.shadow.camera.bottom=-65;
+moon.shadow.bias=-0.00025;scene.add(moon);
+
+// Procedural snow material texture
+const texCanvas=document.createElement('canvas');texCanvas.width=256;texCanvas.height=256;
+const tc=texCanvas.getContext('2d');
+tc.fillStyle='#dce7f3';tc.fillRect(0,0,256,256);
+for(let i=0;i<6500;i++){
+ const v=220+Math.floor(Math.random()*35);
+ tc.fillStyle=`rgba(${v},${v+Math.floor(Math.random()*4)},255,${Math.random()*.18})`;
+ tc.fillRect(Math.random()*256,Math.random()*256,1+Math.random()*3,1+Math.random()*2);
+}
+const snowTex=new THREE.CanvasTexture(texCanvas);snowTex.wrapS=snowTex.wrapT=THREE.RepeatWrapping;snowTex.repeat.set(5,28);
+const snowMat=new THREE.MeshStandardMaterial({map:snowTex,color:0xffffff,roughness:.98});
+const darkSnow=new THREE.MeshStandardMaterial({color:0xb9c9d9,roughness:1});
+const rockMat=new THREE.MeshStandardMaterial({color:0x536273,roughness:1});
+
+// Snow-covered mountain slopes, with irregular displaced geometry
+function mountain(x,z,w,h,d,seed){
+ const g=new THREE.ConeGeometry(1,h,9,5);
+ const a=g.attributes.position;
+ for(let i=0;i<a.count;i++){
+  const y=a.getY(i),xx=a.getX(i),zz=a.getZ(i);
+  const n=Math.sin((xx+seed)*7)*Math.cos((zz-seed)*5)*.11;
+  a.setX(i,xx+n);a.setZ(i,zz+n);
+ }
+ g.computeVertexNormals();
+ const m=new THREE.Mesh(g,new THREE.MeshStandardMaterial({color:0x9aaec2,roughness:1,flatShading:true}));
+ m.position.set(x,h/2-1,z);m.scale.set(w,1,d);m.castShadow=true;m.receiveShadow=true;scene.add(m);
+ // snow cap
+ const cap=new THREE.Mesh(new THREE.ConeGeometry(.78,h*.46,9,2),snowMat);
+ cap.position.set(x,h*.79-1,z);cap.scale.set(w,1,d);cap.castShadow=true;scene.add(cap);
+}
+for(let i=0;i<24;i++){
+ const z=-310+i*17;
+ mountain(-48-Math.random()*15,z,23+Math.random()*18,27+Math.random()*35,18+Math.random()*15,i*.7);
+ mountain(48+Math.random()*15,z-7,23+Math.random()*18,30+Math.random()*36,18+Math.random()*15,i*1.3);
+}
+
+// Ground plane
+const ground=new THREE.Mesh(new THREE.PlaneGeometry(500,700,80,100),snowMat);
+ground.rotation.x=-Math.PI/2;ground.position.set(0,-1.15,-120);ground.receiveShadow=true;scene.add(ground);
+
+// Road with subtle unevenness and snow surface
+const roadMat=new THREE.MeshStandardMaterial({color:0xb9c8d8,roughness:1});
+const road=new THREE.Mesh(new THREE.PlaneGeometry(11.8,700,12,120),roadMat);
+road.rotation.x=-Math.PI/2;road.position.set(0,-.92,-120);road.receiveShadow=true;scene.add(road);
+// soft tire track strips
+for(const x of [-1.35,1.35]){
+ const track=new THREE.Mesh(new THREE.PlaneGeometry(.65,700),new THREE.MeshStandardMaterial({color:0x8799ad,roughness:1,transparent:true,opacity:.36}));
+ track.rotation.x=-Math.PI/2;track.position.set(x,-.905,-120);scene.add(track);
+}
+// Snow banks along edges
+for(const side of [-1,1]){
+ const bank=new THREE.Mesh(new THREE.BoxGeometry(1.8,1.05,700),snowMat);
+ bank.position.set(side*7.05,-.48,-120);bank.castShadow=true;bank.receiveShadow=true;scene.add(bank);
+}
+
+// Pine trees
+const trunkGeo=new THREE.CylinderGeometry(.13,.22,2.3,7);
+const crownGeo=new THREE.ConeGeometry(1.35,4.2,8);
+const trunkMat=new THREE.MeshStandardMaterial({color:0x493b34,roughness:1});
+const pineMat=new THREE.MeshStandardMaterial({color:0x1c3940,roughness:1});
+const pineSnowMat=new THREE.MeshStandardMaterial({color:0xdce8f4,roughness:1});
+const count=430;
+const trunks=new THREE.InstancedMesh(trunkGeo,trunkMat,count);
+const crowns=new THREE.InstancedMesh(crownGeo,pineMat,count);
+const caps=new THREE.InstancedMesh(new THREE.ConeGeometry(1.18,2.4,8),pineSnowMat,count);
+const dummy=new THREE.Object3D();
+for(let i=0;i<count;i++){
+ const side=Math.random()<.5?-1:1;
+ const x=side*(9+Math.random()*62),z=-350+Math.random()*500,s=.65+Math.random()*1.25;
+ dummy.position.set(x,s*1.15,z);dummy.scale.setScalar(s);dummy.rotation.y=Math.random()*6.28;dummy.updateMatrix();trunks.setMatrixAt(i,dummy.matrix);
+ dummy.position.y=3.1*s;dummy.updateMatrix();crowns.setMatrixAt(i,dummy.matrix);
+ dummy.position.y=4.15*s;dummy.scale.set(s*.88,s*.8,s*.88);dummy.updateMatrix();caps.setMatrixAt(i,dummy.matrix);
+}
+trunks.castShadow=true;crowns.castShadow=true;scene.add(trunks,crowns,caps);
+
+// Red-white roadside snow poles
+for(let z=-345;z<55;z+=9){
+ for(const side of [-1,1]){
+  const x=side*7.7;
+  const pole=new THREE.Mesh(new THREE.CylinderGeometry(.055,.065,1.8,8),new THREE.MeshStandardMaterial({color:0xf3f5f7}));
+  pole.position.set(x,-.05,z);pole.castShadow=true;scene.add(pole);
+  const stripe=new THREE.Mesh(new THREE.CylinderGeometry(.061,.061,.38,8),new THREE.MeshStandardMaterial({color:0xe34236}));
+  stripe.position.set(x,.35,z);scene.add(stripe);
+ }
+}
+
+// Tall warm street lamps mainly along the left side, as in reference
+for(let z=-320;z<25;z+=25){
+ const x=-9.1;
+ const metal=new THREE.MeshStandardMaterial({color:0x252d38,metalness:.65,roughness:.35});
+ const pole=new THREE.Mesh(new THREE.CylinderGeometry(.065,.09,7.5,9),metal);
+ pole.position.set(x,2.65,z);pole.castShadow=true;scene.add(pole);
+ const arm=new THREE.Mesh(new THREE.BoxGeometry(2.15,.09,.1),metal);
+ arm.position.set(x+1,6.28,z);scene.add(arm);
+ const head=new THREE.Mesh(new THREE.BoxGeometry(.75,.16,.48),new THREE.MeshStandardMaterial({color:0xffe4ad,emissive:0xffc66e,emissiveIntensity:1.5}));
+ head.position.set(x+1.8,6.18,z);scene.add(head);
+ const glow=new THREE.PointLight(0xffd49a,26,23,2);glow.position.set(x+1.8,5.95,z);scene.add(glow);
+}
+
+// Jeep body, rear view
+const jeep=new THREE.Group();
+const bodyMat=new THREE.MeshStandardMaterial({color:0x111820,metalness:.62,roughness:.34});
+const trimMat=new THREE.MeshStandardMaterial({color:0x252a30,metalness:.45,roughness:.55});
+const glassMat=new THREE.MeshStandardMaterial({color:0x172b3b,metalness:.5,roughness:.2});
+const tireMat=new THREE.MeshStandardMaterial({color:0x080a0d,roughness:.92});
+function box(parent,w,h,d,mat,x,y,z){
+ const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),mat);m.position.set(x,y,z);m.castShadow=true;m.receiveShadow=true;parent.add(m);return m;
+}
+box(jeep,2.25,.85,4.05,bodyMat,0,1.05,0);
+box(jeep,1.92,1.05,2.05,bodyMat,0,1.9,-.22);
+box(jeep,1.78,.72,1.85,glassMat,0,2.02,-.22);
+box(jeep,2.32,.22,.28,trimMat,0,.68,2.05);
+box(jeep,2.32,.2,.28,trimMat,0,.68,-2.05);
+// rear window border and roof rack
+box(jeep,2.08,.12,.13,trimMat,0,2.48,.82);
+for(const x of [-.83,.83])box(jeep,.1,.12,2.25,trimMat,x,2.62,0);
+for(const z of [-.95,0,.95])box(jeep,1.75,.1,.1,trimMat,0,2.62,z);
+// Rear spare tyre
+const spare=new THREE.Mesh(new THREE.TorusGeometry(.48,.16,12,28),tireMat);
+spare.position.set(0,1.22,2.18);spare.castShadow=true;jeep.add(spare);
+const spareHub=new THREE.Mesh(new THREE.CylinderGeometry(.2,.2,.12,16),trimMat);
+spareHub.rotation.x=Math.PI/2;spareHub.position.set(0,1.22,2.2);jeep.add(spareHub);
+// Rear lights
+const tailMat=new THREE.MeshStandardMaterial({color:0x9d171b,emissive:0x7c0808,emissiveIntensity:1.1});
+for(const x of [-.91,.91])box(jeep,.25,.38,.08,tailMat,x,.94,2.08);
+// Wheels
+const wheels=[];
+for(const x of [-1.18,1.18])for(const z of [-1.35,1.35]){
+ const wheel=new THREE.Mesh(new THREE.CylinderGeometry(.49,.49,.34,24),tireMat);
+ wheel.rotation.z=Math.PI/2;wheel.position.set(x,.57,z);wheel.castShadow=true;jeep.add(wheel);wheels.push(wheel);
+ const hub=new THREE.Mesh(new THREE.CylinderGeometry(.2,.2,.36,16),trimMat);
+ hub.rotation.z=Math.PI/2;hub.position.copy(wheel.position);jeep.add(hub);
+}
+jeep.position.set(0,-.72,5);scene.add(jeep);
+
+// Snow particles around camera and road
+const snowN=2600, snowPositions=new Float32Array(snowN*3);
+for(let i=0;i<snowN;i++){snowPositions[i*3]=(Math.random()-.5)*90;snowPositions[i*3+1]=Math.random()*38;snowPositions[i*3+2]=-Math.random()*160;}
+const snowGeo=new THREE.BufferGeometry();snowGeo.setAttribute('position',new THREE.BufferAttribute(snowPositions,3));
+const snowPoints=new THREE.Points(snowGeo,new THREE.PointsMaterial({color:0xffffff,size:.13,transparent:true,opacity:.9,depthWrite:false}));
+scene.add(snowPoints);
+
+// Controls
+const keys={gas:false,brake:false,left:false,right:false};
+function bind(id,key){
+ const el=document.getElementById(id);
+ el.addEventListener('pointerdown',e=>{e.preventDefault();keys[key]=true;el.setPointerCapture?.(e.pointerId);});
+ const off=e=>{keys[key]=false;};
+ ['pointerup','pointercancel','lostpointercapture'].forEach(ev=>el.addEventListener(ev,off));
+}
+bind('gas','gas');bind('brake','brake');bind('left','left');bind('right','right');
+let speed=0,steer=0,camMode=0;
+document.getElementById('camera').addEventListener('click',()=>{
+ camMode=(camMode+1)%3;
+ document.getElementById('camera').textContent=['KAMERA: ARKA','KAMERA: YAKIN','KAMERA: ÖN'][camMode];
+});
+let last=performance.now();
+function animate(now){
+ requestAnimationFrame(animate);
+ const dt=Math.min((now-last)/1000,.04);last=now;
+ if(keys.gas)speed=Math.min(22,speed+dt*5.2);
+ else if(keys.brake)speed=Math.max(-5,speed-dt*10);
+ else speed*=Math.pow(.985,dt*60);
+ if(keys.left)steer=Math.min(.62,steer+dt*1.8);
+ else if(keys.right)steer=Math.max(-.62,steer-dt*1.8);
+ else steer*=Math.pow(.88,dt*60);
+ jeep.rotation.y+=steer*speed*dt*.035;
+ jeep.position.x-=Math.sin(jeep.rotation.y)*speed*dt*.65;
+ jeep.position.x=THREE.MathUtils.clamp(jeep.position.x,-4.3,4.3);
+ jeep.position.z-=Math.cos(jeep.rotation.y)*speed*dt*.65;
+ // wheel rotation
+ wheels.forEach(w=>w.rotation.x+=speed*dt*1.6);
+ // Move snow through camera space
+ const pa=snowGeo.attributes.position;
+ for(let i=0;i<snowN;i++){
+  pa.array[i*3+1]-=dt*(5+Math.abs(speed)*.12);
+  pa.array[i*3]+=dt*.35;
+  pa.array[i*3+2]+=dt*(1+speed*.22);
+  if(pa.array[i*3+1]<-1){pa.array[i*3+1]=38;pa.array[i*3+2]=-80+Math.random()*-80;}
+ }
+ pa.needsUpdate=true;
+ const behind=camMode===0?10:camMode===1?6:-3.7;
+ const height=camMode===0?4.4:camMode===1?3.1:2.8;
+ const target=new THREE.Vector3(
+ jeep.position.x+Math.sin(jeep.rotation.y)*behind,
+ jeep.position.y+height,
+ jeep.position.z+Math.cos(jeep.rotation.y)*behind
+ );
+ camera.position.lerp(target,1-Math.pow(.001,dt));
+ const lookZ=camMode===2?-12:-7;
+ camera.lookAt(jeep.position.x,1.25,jeep.position.z+lookZ);
+ document.getElementById('speed').textContent=Math.round(Math.abs(speed)*5.5)+' KM/H';
+ renderer.render(scene,camera);
+}
+requestAnimationFrame(animate);
+setTimeout(()=>loading.style.display='none',900);
+addEventListener('resize',()=>{
+ camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();
+ renderer.setSize(innerWidth,innerHeight);renderer.setPixelRatio(Math.min(devicePixelRatio,1.5));
+});
+})();
+</script>
+</body>
+</html>'''
+path = Path("/mnt/data/index.html")
+path.write_text(html, encoding="utf-8")
+print(f"Created {path} ({path.stat().st_size:,} bytes)")
